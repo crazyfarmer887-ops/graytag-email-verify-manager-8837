@@ -205,7 +205,7 @@ export default function imapPlugin(): Plugin {
         const pass = process.env.GMAIL_APP_PASSWORD || '';
 
         if (!user || !pass) return jsonRes(res, 503, { error: 'Gmail 환경변수 미설정 (GMAIL_USER, GMAIL_APP_PASSWORD)' });
-        if (!ts) return jsonRes(res, 400, { error: 'ts 파라미터 필요' });
+        if (!ts || !isFinite(ts) || ts < 1000000000) return jsonRes(res, 400, { error: '올바르지 않은 timestamp' });
 
         try {
           const result = await fetchEmailImap(alias, from, ts, user, pass);

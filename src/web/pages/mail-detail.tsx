@@ -192,7 +192,6 @@ export default function MailDetailPage() {
   // PIN 상태
   const [pinMode, setPinMode] = useState<'locked' | 'unlocked' | 'setup' | 'change' | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [pinSuccess, setPinSuccess] = useState(false);
 
   // 데이터
   const [alias, setAlias] = useState<Alias | null>(null);
@@ -203,14 +202,16 @@ export default function MailDetailPage() {
   // activity별 subject 캐시 { idx: subject }
   const [subjects, setSubjects] = useState<Record<number, string>>({});
 
-  const cooldown = useCooldown(15_000);
+  const cooldown = useCooldown(30_000); // 30초
 
-  // PIN 초기 상태 결정
+  // PIN 초기 상태 결정 (외부 URL 직접 접속 포함)
   useEffect(() => {
+    setPinMode(null); // 리셋 후 재판단
     const pin = getAliasPin(aliasId);
     if (!pin) {
       setPinMode('unlocked');
     } else if (isAliasUnlocked(aliasId)) {
+      // 이미 unlock된 상태 (30분 이내)
       setPinMode('unlocked');
     } else {
       setPinMode('locked');
@@ -238,21 +239,33 @@ export default function MailDetailPage() {
     if (pinMode === 'unlocked') fetchData();
   }, [pinMode, aliasId]);
 
-  // 서비스 이메일인 activity에 대해 subject 비동기 로드
+  // 서비스 이메일인 activity에 대해 subject 순차 로드 (IMAP 과부하 방지)
   useEffect(() => {
-    if (!alias || !activities.length) return;
-    activities.forEach((act, idx) => {
-      if (act.action !== 'forward') return;
-      if (!detectService(act.from)) return;
-      if (subjects[idx] !== undefined) return;
-      // 백그라운드로 subject만 가져오기
-      fetch(`/api/email/raw?alias=${encodeURIComponent(alias.email)}&from=${encodeURIComponent(act.from)}&ts=${act.timestamp}`)
-        .then(r => r.json())
-        .then((d: any) => {
-          if (d.subject) setSubjects(prev => ({ ...prev, [idx]: d.subject }));
-        })
-        .catch(() => {});
-    });
+    if (!alias?.email || !activities.length) return;
+    const pending = activities
+      .map((act, idx) => ({ act, idx }))
+      .filter(({ act, idx }) =>
+        act.action === 'forward' &&
+        !!detectService(act.from) &&
+        act.timestamp && isFinite(act.timestamp) &&
+        subjects[idx] === undefined
+      );
+    if (!pending.length) return;
+
+    let cancelled = false;
+    (async () => {
+      for (const { act, idx } of pending) {
+        if (cancelled) break;
+        try {
+          const res = await fetch(`/api/email/raw?alias=${encodeURIComponent(alias.email)}&from=${encodeURIComponent(act.from)}&ts=${act.timestamp}`);
+          const d = await res.json() as any;
+          if (!cancelled && d.subject) setSubjects(prev => ({ ...prev, [idx]: d.subject }));
+        } catch { /**/ }
+        // 연속 IMAP 요청 사이 짧은 딜레이
+        await new Promise(r => setTimeout(r, 300));
+      }
+    })();
+    return () => { cancelled = true; };
   }, [activities, alias]);
 
   // ─── PIN 화면 ────────────────────────────────────────────────

@@ -39,7 +39,7 @@ export default function MailListPage() {
   const [isCached, setIsCached] = useState(false);
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [tick, setTick] = useState(0); // pin 상태 갱신용
-  const cooldown = useCooldown(15_000); // 15초
+  const cooldown = useCooldown(30_000); // 30초
 
   const fetchAliases = async (force = false) => {
     setLoading(true); setError(null); setIsRateLimited(false);

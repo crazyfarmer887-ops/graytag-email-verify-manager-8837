@@ -161,13 +161,19 @@ export default function MailActivityPage() {
     })();
   }, [aliasId, actIdx]);
 
-  // activity 로드 후 원본 이메일 자동 로드
+  // activity + aliasEmail 둘 다 준비됐을 때만 원본 로드
   useEffect(() => {
     if (!activity || activity.action !== 'forward') return;
+    if (!aliasEmail) return; // aliasEmail 아직 로드 안 됨
+    if (!activity.timestamp || !isFinite(activity.timestamp)) return;
     loadRawEmail(activity);
   }, [activity, aliasEmail]);
 
   const loadRawEmail = async (act: Activity) => {
+    if (!aliasEmail || !act.timestamp || !isFinite(act.timestamp)) {
+      setRawError('이메일 정보가 올바르지 않아요');
+      return;
+    }
     setRawLoading(true); setRawError(null);
     try {
       const url = `/api/email/raw?alias=${encodeURIComponent(aliasEmail)}&from=${encodeURIComponent(act.from)}&ts=${act.timestamp}`;
